@@ -1,0 +1,70 @@
+import Database from 'better-sqlite3';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const dataDir = join(__dirname, 'data');
+if (!fs.existsSync(dataDir)) {
+  fs.mkdirSync(dataDir, { recursive: true });
+}
+
+const dbPath = process.env.DB_PATH || join(dataDir, 'documents.db');
+let db = null;
+
+export function initDatabase() {
+  db = new Database(dbPath);
+  
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS documents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      document_hash TEXT UNIQUE NOT NULL,
+      metadata_hash TEXT NOT NULL,
+      issuer_address TEXT NOT NULL,
+      timestamp INTEGER NOT NULL,
+      tx_hash TEXT NOT NULL,
+      record_id INTEGER NOT NULL,
+      
+      -- Metadata fields (stored for quick access)
+      issuer_name TEXT,
+      certificate_title TEXT,
+      recipient_name TEXT,
+      issue_date TEXT,
+      tags TEXT,
+      file_name TEXT,
+      file_size INTEGER,
+      
+      indexed_at INTEGER DEFAULT (strftime('%s', 'now')),
+      
+      UNIQUE(document_hash)
+    );
+    
+    CREATE INDEX IF NOT EXISTS idx_document_hash ON documents(document_hash);
+    CREATE INDEX IF NOT EXISTS idx_issuer ON documents(issuer_address);
+    CREATE INDEX IF NOT EXISTS idx_timestamp ON documents(timestamp DESC);
+    
+    CREATE TABLE IF NOT EXISTS verification_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      document_hash TEXT NOT NULL,
+      verifier_address TEXT,
+      verified_at INTEGER DEFAULT (strftime('%s', 'now')),
+      result TEXT NOT NULL,
+      
+      FOREIGN KEY(document_hash) REFERENCES documents(document_hash)
+    );
+    
+    CREATE INDEX IF NOT EXISTS idx_verification_hash ON verification_events(document_hash);
+  `);
+  
+  console.log('✅ Database initialized:', dbPath);
+  return db;
+}
+
+export function getDB() {
+  if (!db) {
+    throw new Error('Database not initialized. Call initDatabase() first.');
+  }
+  return db;
+}
